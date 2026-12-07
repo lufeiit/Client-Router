@@ -1,0 +1,39 @@
+# Router LFExp 测试镜像（amd64 / arm64）
+# 用法：
+#   docker build --build-arg TARGETARCH=amd64 -t router-lfexp-test:amd64 .
+#   docker run --cap-add=NET_ADMIN --cap-add=NET_RAW -it router-lfexp-test:amd64
+# 容器内：
+#   sh /opt/router-lfexp-test/scripts/install.sh --detect-only
+#   sh /opt/router-lfexp-test/scripts/install.sh --platform container --web-listen-address 127.0.0.1
+#   然后 web 管理界面 http://127.0.0.1:9090、查看 /opt/router-lfexp/current/...
+ARG BASE=debian:bookworm-slim
+FROM ${BASE}
+ARG TARGETARCH
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash \
+    curl \
+    wget \
+    tar \
+    ca-certificates \
+    iproute2 \
+    iptables \
+    nftables \
+    kmod \
+    procps \
+    jq \
+    file \
+    iputils-ping \
+    dnsutils \
+    && rm -rf /var/lib/apt/lists/*
+
+# 非交互环境变量
+ENV DEBIAN_FRONTEND=noninteractive
+
+# 软件包内置（本镜像构建时打入，模拟 release 包目录）
+ADD dist/router-lfexp-0.1.0-linux-amd64.tar.gz /opt/router-lfexp/
+
+WORKDIR /opt/router-lfexp/router-lfexp
+
+# 容器常驻，方便交互测试
+CMD ["sleep", "infinity"]

@@ -1,0 +1,76 @@
+# 路由端公开仓构建（放到 Client-Router 的 .github/workflows/build.yml）
+#
+# 由 scripts/github-split/publish-router.sh 自动写入，不要手改公开仓里的副本。
+#
+# 公开仓是去掉品牌、配置解密、面板接口和 lfexp 的子集；构建需要的完整源码
+# 从私有仓覆盖。分钟按本仓库（公开仓）计。
+name: router
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "私有仓分支"
+        required: false
+        default: "main"
+      arch:
+        description: "all | 单个架构（amd64/arm64/386/...）"
+        required: false
+        default: "all"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GH_OWNER: ${{ github.repository_owner }}
+      ROUTER_PRIVATE: ${{ github.repository_owner }}/Client-Router-private
+      CORE_PRIVATE: ${{ github.repository_owner }}/Client-Core-private
+    steps:
+      - name: Checkout public
+        uses: actions/checkout@v5
+
+      - name: Overlay private sources
+        env:
+          TOKEN: ${{ secrets.PRIVATE_TOKEN }}
+          REF: ${{ inputs.ref }}
+        shell: bash
+        run: |
+          set -e
+          URL="https://x-access-token:${TOKEN}@github.com/${ROUTER_PRIVATE}.git"
+          rm -rf /tmp/router-private
+          git -c credential.helper= clone --depth 1 --branch "${REF:-main}" "$URL" /tmp/router-private
+          rsync -a --exclude .git /tmp/router-private/ ./
+          rm -rf /tmp/router-private
+
+      - name: Clone private core
+        env:
+          TOKEN: ${{ secrets.PRIVATE_TOKEN }}
+        shell: bash
+        run: |
+          set -e
+          URL="https://x-access-token:${TOKEN}@github.com/${CORE_PRIVATE}.git"
+          rm -rf core/mihomo-lfexp
+          git -c credential.helper= clone --depth 1 --branch lfexp-095 "$URL" core/mihomo-lfexp
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: "1.23"
+
+      - name: Build
+        shell: bash
+        run: |
+          set -e
+          sh scripts/build-release.sh "${{ inputs.arch }}"
+          bash scripts/ci/assert-artifacts.sh "$(cat VERSION)" dist
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: router-${{ inputs.arch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7

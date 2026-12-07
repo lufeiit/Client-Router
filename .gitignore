@@ -1,0 +1,20 @@
+# build artifacts
+dist/
+/lfrouterd
+*.tar.gz
+*.upx
+*.raw
+
+# local temp
+/tmp/
+*.log
+# macOS / AppleDouble 元数据（Finder 在网络卷、解压、跨平台拷贝时生成）——禁止入库
+.DS_Store
+._*
+.AppleDouble
+.LSOverride
+.Trash/
+.Trashes
+Spotlight-V100/
+.fseventsd
+com.apple.*
