@@ -4,6 +4,9 @@
 #
 # 公开仓是去掉品牌、配置解密、面板接口和 lfexp 的子集；构建需要的完整源码
 # 从私有仓覆盖。分钟按本仓库（公开仓）计。
+#
+# 发布到私有仓 Release 需要 secrets.PRIVATE_TOKEN 对 Client-Router-private
+# 具备 Contents: Write（只读 token 只能完成构建）。
 name: router
 
 on:
@@ -27,7 +30,6 @@ jobs:
     env:
       GH_OWNER: ${{ github.repository_owner }}
       ROUTER_PRIVATE: ${{ github.repository_owner }}/Client-Router-private
-      CORE_PRIVATE: ${{ github.repository_owner }}/Client-Core-private
     steps:
       - name: Checkout public
         uses: actions/checkout@v5
@@ -42,18 +44,18 @@ jobs:
           URL="https://x-access-token:${TOKEN}@github.com/${ROUTER_PRIVATE}.git"
           rm -rf /tmp/router-private
           git -c credential.helper= clone --depth 1 --branch "${REF:-main}" "$URL" /tmp/router-private
+          echo "PRIVATE_SHA=$(git -C /tmp/router-private rev-parse HEAD)" >> "$GITHUB_ENV"
           rsync -a --exclude .git /tmp/router-private/ ./
           rm -rf /tmp/router-private
 
-      - name: Clone private core
-        env:
-          TOKEN: ${{ secrets.PRIVATE_TOKEN }}
+      # 路由内核来自 Client-Router-private，不能用桌面内核 Client-Core-private:lfexp-095。
+      - name: Assert router core
         shell: bash
         run: |
           set -e
-          URL="https://x-access-token:${TOKEN}@github.com/${CORE_PRIVATE}.git"
-          rm -rf core/mihomo-lfexp
-          git -c credential.helper= clone --depth 1 --branch lfexp-095 "$URL" core/mihomo-lfexp
+          test -f core/mihomo-lfexp/lfexp_config_socket.go
+          test -d core/mihomo-lfexp/component/connlimit
+          test -d core/mihomo-lfexp/component/memguard
 
       - name: Setup Go
         uses: actions/setup-go@v6
@@ -74,3 +76,22 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 7
+
+      - name: Publish release to private repo
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_TOKEN }}
+        shell: bash
+        run: |
+          set -e
+          VER=$(cat VERSION)
+          TAG="v${VER}"
+          REPO="${ROUTER_PRIVATE}"
+          if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$REPO" --target "$PRIVATE_SHA" \
+              --title "Router LFExp ${VER}" \
+              --notes "Built from Client-Router public workflow."
+          fi
+          cd dist
+          sha256sum router-lfexp-${VER}-linux-*.tar.gz > SHA256SUMS
+          gh release upload "$TAG" router-lfexp-${VER}-linux-*.tar.gz SHA256SUMS \
+            --repo "$REPO" --clobber
